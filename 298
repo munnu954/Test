@@ -1,7 +1,34 @@
-Master commands(commands from DTIX UI)
+the technical discussion establishes four concrete requirements for your pipeline:
+ * Workload & Windowing: Although the incoming stream is initially described as stateless as data arrives, the pipeline must maintain state for 5, 10, or 15-minute windows.
+ * Data Volume: Large bulk data streaming (which, in alarm systems, typically means sudden high-volume bursts or "alarm storms").
+ * Memory & State Management: Concern over RAM exhaustion. The speaker notes that RisingWave offloads state to disk (making it memory-friendly) whereas Arroyo keeps active state in memory, even suggesting requesting a RocksDB state backend from the Arroyo community.
+ * Operational Monitoring: Explicit need for job health monitoring and automatic recovery ("What if the job dies? What if there is some issue?").
+(Technical clarification on the call: RisingWave actually uses Hummock—an LSM-tree storage engine backed by object storage like S3 with local disk/RAM caching—rather than RocksDB. Arroyo keeps active operator state in memory for speed, though it does use remote object storage for asynchronous, incremental checkpointing and failure recovery.)
+Recommendation: RisingWave vs. Arroyo
+For large bulk alarm streaming with 5–15 minute stateful windows, RisingWave is the better choice for production stability.
+| Criteria | RisingWave (Recommended) | Arroyo |
+|---|---|---|
+| Core Architecture | Distributed streaming database (Rust) with decoupled compute and S3-backed state (Hummock). | Pipeline-oriented stream processing engine (Rust) built on Apache Arrow and DataFusion. |
+| 5–15 Min Bulk State | Memory-safe. Spills large window state to disk/object storage, preventing Out-Of-Memory (OOM) crashes during bulk alarm storms. | Memory-bound. Active state sits in RAM; large bulk bursts across a 15-minute window risk OOM unless heavily over-provisioned. |
+| Monitoring & Recovery | Built-in global checkpointing and fast recovery from S3 if a compute node dies. | Asynchronous incremental checkpointing (e.g., every 10s) for fast recovery on worker failure. |
+| Best Fit | Heavy stateful aggregations, alarm deduplication/correlation, and querying live alarm state via PostgreSQL-compatible SQL. | Stateless or lightly stateful pipelines where you want maximum raw throughput straight into a data lake (S3/Parquet) with minimal infrastructure. |
+When to choose Arroyo instead: Only pick Arroyo if your 5–15 minute state is very small (for example, simple counts per device ID rather than buffering full alarm payloads or doing complex joins) and your primary goal is high-throughput streaming ETL into a data lake.
+Ready-to-Use Prompt for GitHub Copilot or Gemini
+Copy and paste the prompt below (fill in the bracketed placeholders with your exact numbers if you have them):
+Act as a Principal Data & Streaming Systems Architect. I am designing a real-time streaming pipeline to process large bulk incoming alarm data and need to choose between RisingWave and Arroyo, then implement the pipeline.
 
-Copilot may miss few commands, carefully analyze each and every line of the code and list down the command name, list of input parameters
+### System Specifications & Constraints
+- **Data Volume:** Large bulk alarm bursts [insert approximate events/sec and payload size if known, e.g., 50k events/sec, 2KB JSON].
+- **Stateful Windowing:** Incoming events must be processed with stateful sliding/tumbling windows of 5, 10, and 15 minutes (e.g., for alarm deduplication, correlation, and aggregation).
+- **Memory Constraints:** The system must handle sudden bulk alarm storms without Out-Of-Memory (OOM) crashes; disk/object-storage-backed state management is strongly preferred over pure in-memory state.
+- **Reliability & Monitoring:** Must include job health monitoring, alerting if a streaming job dies, and automated fault-tolerant recovery.
+- **Source & Sink:** [Insert source, e.g., Kafka / Redpanda] -> [Insert sink, e.g., PostgreSQL / S3 / Iceberg / Alerting API].
 
-And code references(how have you decided this is the command name and these are the input parameters required)
+### Tasks
+1. **Architecture Comparison:** Compare RisingWave (Hummock/S3 state backend) vs. Arroyo (in-memory active state + S3 checkpointing) specifically for handling 15-minute stateful windows under bulk alarm spikes.
+2. **SQL Pipeline Implementation:** Provide production-ready streaming SQL for the recommended engine that:
+   - Ingests the alarm stream.
+   - Creates 5-minute, 10-minute, and 15-minute windowed aggregations/deduplication.
+   - Outputs the processed alarms to the sink.
+3. **Monitoring & Failure Recovery:** Provide a concrete monitoring setup (Prometheus/Grafana metrics, dead-job alerts, and checkpoint lag checks) to detect and recover immediately if a pipeline job fails.
 
-Purpose of the command(in brief)
